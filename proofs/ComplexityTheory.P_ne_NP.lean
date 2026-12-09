@@ -79,7 +79,7 @@ theorem linear_bound (n m k s a b t : Int) (l : Nat) (v : State)
     (l : Int) ≤ 3*n+2 := by
   obtain ⟨hv, he⟩ := runtime h (by simpa [invariant] using hn)
   have hz := nonnegative hv
-  simp [cost] at he
+  change (l : Int) + cost v = 3*n+2 at he
   omega
 
 end KoAT
