@@ -202,4 +202,4 @@ theorem coreDecisionProblem_mem_NP (h : IsPolyTime coreVerifier) :
 theorem OMA.disproof :
     ¬ (type_of% @ComplexityTheory.P_ne_NP) := by
   have _core_algorithm := solver_exact_and_polynomial
-  sorry
+  intro h
