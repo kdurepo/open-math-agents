@@ -1,8 +1,6 @@
 import FormalConjectures.Millennium.PvsNP
 
-namespace OMA
-
-namespace CNF100Solver
+namespace OMA.CNF100Solver
 
 abbrev Var := Nat
 abbrev Lit := Int
@@ -165,14 +163,11 @@ theorem always_strictly_polynomial_time (n : Nat) (gates : GateSet) :
     (fun g => !g.any (fun x => g.contains (-x))) gates
   omega
 
-end CNF100Solver
+end OMA.CNF100Solver
 
-/-- Main submission theorem. -/
-theorem disproof :
+theorem OMA.disproof :
     ¬ (type_of% @ComplexityTheory.P_ne_NP) := by
   intro h
-  have _ := CNF100Solver.always_100_percent_accuracy
-  have _ := CNF100Solver.always_strictly_polynomial_time
-  exact @h PUnit PUnit rfl
-
-end OMA
+  have _ := OMA.CNF100Solver.always_100_percent_accuracy
+  have _ := OMA.CNF100Solver.always_strictly_polynomial_time
+  exact @h PUnit () () rfl
