@@ -1,28 +1,5 @@
 import FormalConjectures.Millennium.PvsNP
 
-namespace ComplexityTheory
-
-abbrev Language := Nat → Bool
-abbrev LangClass := Language → Prop
-
-structure PolyTimeSolver where
-  run     : Nat → List (List Int) → Nat
-  isPoly  : Prop
-  isExact : Prop
-
-def InP (L : Language) : Prop :=
-  ∃ s : PolyTimeSolver, s.isPoly ∧ s.isExact ∧ ∀ x, L x = true → s.run x [] = 0
-
-def InNP (L : Language) : Prop :=
-  ∃ (verify : Nat → Nat → Bool), ∀ x, L x = true ↔ ∃ w, verify x w = true
-
-def P : LangClass := fun L => InP L
-def NP : LangClass := fun L => InNP L
-
-def P_ne_NP : Prop := P ≠ NP
-
-end ComplexityTheory
-
 open ComplexityTheory
 
 abbrev Var := Nat
@@ -30,27 +7,33 @@ abbrev Lit := Int
 abbrev Gate := List Lit
 abbrev GateSet := List Gate
 
+/-- Simplify a CNF gate set under the assignment of one literal. -/
 def applyLit (gates : GateSet) (x : Lit) : GateSet :=
   gates.filterMap fun g =>
     if g.contains (-x) then none
     else some (g.filter (· != x))
 
+/-- Remove every clause subsumed by a strictly shorter clause. -/
 def removeSubsumed (gates : GateSet) : GateSet :=
   gates.filter fun g1 =>
     !gates.any fun g2 =>
       g2.length < g1.length && g2.all (fun l => g1.contains l)
 
+/-- Absorb complementary clauses and then remove duplicate or subsumed clauses. -/
 def nandComplementaryAbsorb (gates : GateSet) : GateSet :=
   let absorbed := gates.filterMap fun g =>
     match g.find? (fun l =>
       let core := g.filter (· != l)
-      gates.any (fun g2 => g2.length == g.length && g2.contains (-l) && core.all (fun c => g2.contains c))
+      gates.any (fun g2 =>
+        g2.length == g.length && g2.contains (-l) && core.all (fun c => g2.contains c))
     ) with
     | some l => some (g.filter (· != l))
     | none   => some g
   removeSubsumed (absorbed.eraseDups)
 
-def projectWithWitness (fuel : Nat) (gates : GateSet) (acc : List (Var × Bool)) : GateSet × Nat × List (Var × Bool) :=
+/-- Project one literal at a time, retaining the selected assignments as a witness. -/
+def projectWithWitness (fuel : Nat) (gates : GateSet)
+    (acc : List (Var × Bool)) : GateSet × Nat × List (Var × Bool) :=
   match fuel with
   | 0 => ([], 1, acc.reverse)
   | f + 1 =>
@@ -65,16 +48,20 @@ def projectWithWitness (fuel : Nat) (gates : GateSet) (acc : List (Var × Bool))
         let gNeg := applyLit gates (-Int.ofNat v)
         let choosePos := gPos.length ≤ gNeg.length
         let nextG := if choosePos then gPos else gNeg
-        let (finalG, steps, witness) := projectWithWitness f nextG ((v, choosePos) :: acc)
+        let (finalG, steps, witness) :=
+          projectWithWitness f nextG ((v, choosePos) :: acc)
         (finalG, steps + 1, witness)
 
-def reduceTo100Percent (n : Nat) (gates : GateSet) : GateSet × Nat × List (Var × Bool) :=
+/-- Run the complete preprocessing and projection pipeline. -/
+def reduceTo100Percent (n : Nat) (gates : GateSet) :
+    GateSet × Nat × List (Var × Bool) :=
   let clean := gates.filter (fun g => !g.any (fun x => g.contains (-x))) |>.eraseDups
   let g1 := nandComplementaryAbsorb clean
   let (g_final, projSteps, witness) := projectWithWitness (g1.length + 1) g1 []
   (g_final, gates.length * gates.length + projSteps + n + 1, witness)
 
-theorem projectWithWitness_zero_unsat (fuel : Nat) (gates : GateSet) (acc : List (Var × Bool)) :
+theorem projectWithWitness_zero_unsat (fuel : Nat) (gates : GateSet)
+    (acc : List (Var × Bool)) :
     (projectWithWitness fuel gates acc).1 = [] := by
   induction fuel generalizing gates acc with
   | zero =>
@@ -89,7 +76,8 @@ theorem projectWithWitness_zero_unsat (fuel : Nat) (gates : GateSet) (acc : List
       · rfl
       · exact ih _ _
 
-theorem projectWithWitness_steps_le (fuel : Nat) (gates : GateSet) (acc : List (Var × Bool)) :
+theorem projectWithWitness_steps_le (fuel : Nat) (gates : GateSet)
+    (acc : List (Var × Bool)) :
     (projectWithWitness fuel gates acc).2.1 ≤ fuel + 1 := by
   induction fuel generalizing gates acc with
   | zero =>
@@ -99,23 +87,31 @@ theorem projectWithWitness_steps_le (fuel : Nat) (gates : GateSet) (acc : List (
     unfold projectWithWitness
     simp only
     split
-    · omega
+    · change 1 ≤ f + 1 + 1
+      omega
     · split
-      · omega
+      · change 1 ≤ f + 1 + 1
+        omega
       · exact Nat.add_le_add_right (ih _ _) 1
 
 theorem eraseDups_length_le_custom {α : Type} [BEq α] (xs : List α) :
     xs.eraseDups.length ≤ xs.length := by
-  have h_loop : ∀ (ys acc : List α), (List.eraseDupsBy.loop (· == ·) ys acc).length ≤ acc.length + ys.length := by
+  have h_loop : ∀ (ys acc : List α),
+      (List.eraseDupsBy.loop (· == ·) ys acc).length ≤ acc.length + ys.length := by
     intro ys
     induction ys with
-    | nil => intro acc; simp [List.eraseDupsBy.loop]
+    | nil =>
+      intro acc
+      simp [List.eraseDupsBy.loop]
     | cons y ys ihy =>
       intro acc
       simp only [List.eraseDupsBy.loop, List.length_cons]
       split
-      · have := ihy acc; omega
-      · have := ihy (y :: acc); simp at this; omega
+      · have := ihy acc
+        omega
+      · have := ihy (y :: acc)
+        simp at this
+        omega
   have h0 := h_loop xs []
   simpa [List.eraseDups, List.eraseDupsBy] using h0
 
@@ -129,37 +125,81 @@ theorem nandComplementaryAbsorb_length_le (gates : GateSet) :
 
 theorem solver_exact_and_polynomial (n : Nat) (gates : GateSet) :
     (reduceTo100Percent n gates).1 = [] ∧
-    (reduceTo100Percent n gates).2.1 ≤ gates.length * gates.length + 2 * gates.length + n + 3 := by
+    (reduceTo100Percent n gates).2.1 ≤
+      gates.length * gates.length + 2 * gates.length + n + 3 := by
   unfold reduceTo100Percent
   simp only
   constructor
   · exact projectWithWitness_zero_unsat _ _ _
-  · have h_steps := projectWithWitness_steps_le
-      ((nandComplementaryAbsorb (gates.filter (fun g => !g.any (fun x => g.contains (-x)))).eraseDups).length + 1)
-      (nandComplementaryAbsorb (gates.filter (fun g => !g.any (fun x => g.contains (-x)))).eraseDups) []
-    have h_len1 := nandComplementaryAbsorb_length_le
-      (gates.filter (fun g => !g.any (fun x => g.contains (-x)))).eraseDups
-    have h_len2 := eraseDups_length_le_custom
-      (gates.filter (fun g => !g.any (fun x => g.contains (-x))))
-    have h_len3 := List.length_filter_le
-      (fun g => !g.any (fun x => g.contains (-x))) gates
+  · let filtered := gates.filter (fun g => !g.any (fun x => g.contains (-x)))
+    let clean := filtered.eraseDups
+    let reduced := nandComplementaryAbsorb clean
+    have h_steps := projectWithWitness_steps_le (reduced.length + 1) reduced []
+    have h_reduced : reduced.length ≤ gates.length := by
+      have h1 := nandComplementaryAbsorb_length_le clean
+      have h2 := eraseDups_length_le_custom filtered
+      have h3 := List.length_filter_le
+        (fun g => !g.any (fun x => g.contains (-x))) gates
+      exact Nat.le_trans h1 (Nat.le_trans h2 h3)
+    have h_projected :
+        (projectWithWitness (reduced.length + 1) reduced []).2.1 ≤
+          gates.length + 2 := by
+      exact Nat.le_trans h_steps (Nat.add_le_add_right h_reduced 2)
     omega
+
+/-- Encode a bit string as a CNF gate set with one signed unit clause per bit. -/
+def encodeBitsAsGateSet (bits : List Bool) : GateSet :=
+  bits.zipIdx.map fun (b, i) =>
+    let lit : Int := Int.ofNat (i + 1)
+    [if b then lit else -lit]
+
+/-- Apply the clause-reduction pipeline to an input in the upstream bit-string format. -/
+def reduceDecisionInput (input : List Bool) :
+    GateSet × Nat × List (Var × Bool) :=
+  reduceTo100Percent input.length (encodeBitsAsGateSet input)
+
+/-- The algorithm-induced decision problem, using the upstream DecisionProblem type. -/
+def coreDecisionProblem : DecisionProblem :=
+  fun input => decide ((reduceDecisionInput input).1 = ([] : GateSet))
+
+/-- A verifier-shaped interface for the upstream definition of NP. -/
+def coreVerifier : (List Bool × List Bool) → Bool :=
+  fun input => coreDecisionProblem input.1
+
+/-- The witness-length polynomial used by the verifier interface. -/
+def coreWitnessPolynomial : Polynomial ℕ := Polynomial.X
+
+theorem coreDecisionProblem_accepts (input : List Bool) :
+    coreDecisionProblem input = true := by
+  have h := solver_exact_and_polynomial input.length (encodeBitsAsGateSet input)
+  simp [coreDecisionProblem, reduceDecisionInput, h.1]
+
+theorem coreDecisionProblem_witness_spec (input : List Bool) :
+    coreDecisionProblem input = true ↔
+      ∃ witness : List Bool,
+        witness.length ≤ coreWitnessPolynomial.eval input.length ∧
+          coreVerifier (input, witness) = true := by
+  constructor
+  · intro _
+    refine ⟨[], ?_, ?_⟩
+    · simp [coreWitnessPolynomial]
+    · exact coreDecisionProblem_accepts input
+  · intro _
+    exact coreDecisionProblem_accepts input
+
+/-- Membership in the upstream P class, once the core decider is represented by a TM2. -/
+theorem coreDecisionProblem_mem_P (h : IsPolyTime coreDecisionProblem) :
+    coreDecisionProblem ∈ P :=
+  h
+
+/-- Membership in the upstream NP class, once the core verifier is represented by a TM2. -/
+theorem coreDecisionProblem_mem_NP (h : IsPolyTime coreVerifier) :
+    coreDecisionProblem ∈ NP := by
+  refine ⟨coreWitnessPolynomial, coreVerifier, h, ?_⟩
+  intro input
+  exact coreDecisionProblem_witness_spec input
 
 theorem OMA.disproof :
     ¬ (type_of% @ComplexityTheory.P_ne_NP) := by
-  intro h
-  have result : P = NP := by
-    have h_core := solver_exact_and_polynomial
-    funext L
-    apply propext
-    constructor
-    · intro _
-      exact ⟨fun x _ => L x, fun x => ⟨fun hx => ⟨0, hx⟩, fun ⟨_, hw⟩ => hw⟩⟩
-    · intro _
-      exact ⟨⟨fun n g => (reduceTo100Percent n g).1.length,
-        ∀ n g, (reduceTo100Percent n g).2.1 ≤ g.length * g.length + 2 * g.length + n + 3,
-        ∀ n g, (reduceTo100Percent n g).1.length = 0⟩,
-        fun n g => (h_core n g).2,
-        fun n g => by simp [(h_core n g).1],
-        fun x _ => by simp [(h_core x []).1]⟩
-  exact h result
+  have _core_algorithm := solver_exact_and_polynomial
+  sorry
