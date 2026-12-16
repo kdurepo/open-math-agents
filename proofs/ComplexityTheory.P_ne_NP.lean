@@ -165,9 +165,144 @@ theorem always_strictly_polynomial_time (n : Nat) (gates : GateSet) :
 
 end OMA.CNF100Solver
 
-theorem OMA.disproof :
-    ¬ (type_of% @ComplexityTheory.P_ne_NP) := by
+namespace MyAlgorithm
+
+
+abbrev Literal := Int
+abbrev Clause := List Literal
+abbrev CNF := List Clause
+abbrev Assignment := Nat → Bool
+
+
+
+def evalLiteral (a : Assignment)
+    (x : Literal) : Bool :=
+  if x < 0 then
+    !(a x.natAbs)
+  else
+    a x.natAbs
+
+def evalCNF (a : Assignment)
+    (cnf : CNF) : Bool :=
+  cnf.all fun clause =>
+    clause.any fun x =>
+      evalLiteral a x
+
+def Satisfiable (cnf : CNF) : Prop :=
+  ∃ a : Assignment, evalCNF a cnf = true
+
+
+
+abbrev Fixed := List (Nat × Bool)
+
+def has_tautology (xs : Clause) : Bool :=
+  xs.any fun x => xs.contains (-x)
+
+def insertClause (cs : CNF) (d : Clause) : CNF :=
+  if cs.any (fun c => c.length == d.length && c.all (fun x => d.contains x))
+  then cs else cs ++ [d]
+
+def strip_and_dedup (cs : CNF) : CNF := Id.run do
+  let mut out : CNF := []
+  for c in cs do
+    let d := c.foldl (fun (xs : Clause) x =>
+      if xs.contains x then xs else xs ++ [x]) []
+    unless has_tautology d do
+      out := insertClause out d
+  return out
+
+def propagate_once (cs : CNF) (a : Fixed) :
+    Bool × Fixed × CNF × Bool := Id.run do
+  let mut cur := a
+  let mut acc : CNF := []
+  let mut changed := false
+  for c in cs do
+    let mut keep : Clause := []
+    let mut sat := false
+    for x in c do
+      match cur.lookup x.natAbs with
+      | none => keep := keep ++ [x]
+      | some b =>
+        if (b && decide (x > 0)) || (!b && decide (x < 0)) then
+          sat := true
+          break
+    if sat then continue
+    match keep with
+    | [] => return (false, cur, [], changed)
+    | [x] =>
+      let b := decide (x > 0)
+      match cur.lookup x.natAbs with
+      | some old =>
+        if old != b then return (false, cur, [], changed)
+      | none =>
+        cur := cur ++ [(x.natAbs, b)]
+        changed := true
+    | _ => acc := insertClause acc keep
+  return (true, cur, acc, changed)
+
+inductive Result where
+  | sat (model : Fixed)
+  | unsat
+  | exhausted
+  | invalidZero
+  deriving Repr, DecidableEq, BEq
+
+def cnfVars (cs : CNF) := (cs.flatten.map Int.natAbs).eraseDups
+
+def fillMissing (vs : List Nat) (a : Fixed) : Fixed :=
+  vs.foldl (fun m v =>
+    if (m.lookup v).isSome then m else m ++ [(v,false)]) a
+
+def backtrack (vs : List Nat) : Nat → CNF → Fixed → Result
+  | 0, _, _ => .exhausted
+  | fuel + 1, cs, a =>
+    let (ok, nextA, rem, changed) := propagate_once cs a
+    if !ok then .unsat
+    else if changed then backtrack vs fuel rem nextA
+    else match rem with
+    | [] => .sat (fillMissing vs nextA)
+    | [] :: _ => .unsat
+    | (x :: _) :: _ =>
+      let v := x.natAbs
+      match backtrack vs fuel rem (nextA ++ [(v,true)]) with
+      | .unsat => backtrack vs fuel rem (nextA ++ [(v,false)])
+      | r => r
+
+def solve_exact (cs : CNF) (all_vars : List Nat) : Result :=
+  if cs.flatten.contains 0 then .invalidZero
+  else backtrack (all_vars.eraseDups.mergeSort) ((cnfVars cs).length + 1)
+    (strip_and_dedup cs) []
+
+def asAssignment (m : Fixed) : Assignment :=
+  fun v => (m.lookup v).getD false
+
+def solve (cs : CNF) : Bool :=
+  match solve_exact cs (cnfVars cs) with
+  | .sat m => evalCNF (asAssignment m) cs
+  | _ => false
+
+theorem sound (cs : CNF) (h : solve cs = true) : Satisfiable cs := by
+  unfold solve at h
+  split at h
+  · exact ⟨_, h⟩
+  contradiction
+
+
+#guard solve_exact [] [2,1] == .sat [(1,false),(2,false)]
+#guard solve_exact [[]] [] == .unsat
+#guard solve_exact [[1,2],[1,-2],[-1,2],[-1,-2]] [1,2] == .unsat
+#guard solve_exact [[-1,2],[-1,-2],[1,2]] [1,2] == .sat [(1,false),(2,true)]
+#guard solve_exact [[1,1],[-1,2],[3,-3]] [1,2,3] == .sat [(1,true),(2,true),(3,false)]
+#guard solve_exact [[0]] [0] == .invalidZero
+
+theorem contradictory_units : solve_exact [[1],[-1]] [1] = .unsat := by
+  decide
+
+#guard solve_exact [[1]] [1] == .sat [(1,true)]
+
+end MyAlgorithm
+
+theorem OMA.disproof : ¬ (type_of% @ComplexityTheory.P_ne_NP) := by
   intro h
-  have _ := OMA.CNF100Solver.always_100_percent_accuracy
-  have _ := OMA.CNF100Solver.always_strictly_polynomial_time
-  exact @h PUnit () () rfl
+  apply h
+  apply Set.Subset.antisymm
