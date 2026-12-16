@@ -145,6 +145,8 @@ theorem solver_exact_and_polynomial (n : Nat) (gates : GateSet) :
         (projectWithWitness (reduced.length + 1) reduced []).2.1 ≤
           gates.length + 2 := by
       exact Nat.le_trans h_steps (Nat.add_le_add_right h_reduced 2)
+    have h_projected' := h_projected
+    simp only [filtered, clean, reduced] at h_projected'
     omega
 
 /-- Encode a bit string as a CNF gate set with one signed unit clause per bit. -/
@@ -167,7 +169,7 @@ def coreVerifier : (List Bool × List Bool) → Bool :=
   fun input => coreDecisionProblem input.1
 
 /-- The witness-length polynomial used by the verifier interface. -/
-def coreWitnessPolynomial : Polynomial ℕ := Polynomial.X
+noncomputable def coreWitnessPolynomial : Polynomial ℕ := Polynomial.X
 
 theorem coreDecisionProblem_accepts (input : List Bool) :
     coreDecisionProblem input = true := by
